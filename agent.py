@@ -6,8 +6,9 @@ import getpass
 import json
 import os
 import sys
+import time
 
-from openai import OpenAI, OpenAIError
+from openai import OpenAI, OpenAIError, RateLimitError
 
 from tools import FUNCTIONS, TOOLS
 
@@ -32,12 +33,34 @@ def call_tool(call):
     except Exception as e:  # the model sees the error and can adapt
         return f"Error: {e}"
 
+def create_with_retry(client, attempts=5, **kwargs):
+    for attempt in range(attempts):
+        try:
+            return client.chat.completions.create(**kwargs)
+        except RateLimitError as e:
+            header = e.response.headers.get("retry-after")
+            wait = float(header) if header else 2 ** attempt
+            if attempt == attempts - 1 or wait > 60:
+                raise
+            print(f"  Rate limited, retrying in {wait:.0f}s")
+            time.sleep(wait)
+
+def trim(messages, budget=12000):
+    system, rest = messages[:1], messages[1:]
+    starts = [i for i, m in enumerate(rest) if m["role"] == "user"]
+    if not starts:
+        return messages
+    for i in starts:
+        if len(json.dumps(rest[i:])) <= budget:
+            return system + rest[i:]
+    return system + rest[starts[-1]:]
+
 
 def run_agent(client, messages, max_steps=10):
     for _ in range(max_steps):
-        response = client.chat.completions.create(
-            model=MODEL, messages=messages, tools=TOOLS
-        )
+        response = create_with_retry(
+                        client, model=MODEL, messages=trim(messages), tools=TOOLS
+                    )
         msg = response.choices[0].message
         entry = {"role": "assistant", "content": msg.content or ""}
         if msg.tool_calls:
