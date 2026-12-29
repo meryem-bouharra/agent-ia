@@ -4,7 +4,7 @@ from pathlib import Path
 
 ROOT = Path.cwd().resolve()
 LIMIT = 6000  # characters; keeps requests within free-tier token limits
-
+SKIP = {".git", ".venv", "__pycache__"}
 
 def safe_path(path):
     p = (ROOT / path).resolve()
@@ -58,11 +58,41 @@ def schema(name, description, required=(), optional=()):
     }
 
 
-FUNCTIONS = {f.__name__: f for f in (list_files, read_file, write_file, run_shell)}
+def search_files(query, path="."):
+    hits = []
+    for f in safe_path(path).rglob("*"):
+        rel = f.relative_to(ROOT)
+        if not f.is_file() or SKIP.intersection(rel.parts):
+            continue
+        try:
+            text = safe_path(rel).read_text(encoding="utf-8")
+        except (ValueError, OSError):  
+            continue
+        for number, line in enumerate(text.splitlines(), 1):
+            if query in line:
+                hits.append(f"{rel.as_posix()}:{number}: {line.strip()[:200]}")
+    return "\n".join(hits)[:LIMIT] or "No matches."
+
+def edit_file(path, old, new):
+    target = safe_path(path)
+    text = target.read_text(encoding="utf-8")
+    count = text.count(old) if old else 0
+    if count != 1:
+        return f"Error: expected exactly 1 match, found {count}."
+    print(f"--- {path} ---\nREMOVE:\n{old}\nADD:\n{new}\n---")
+    if not confirm(f"Edit {path}?"):
+        return "The user declined."
+    target.write_text(text.replace(old, new), encoding="utf-8")
+    return "File edited."
+
+
+FUNCTIONS = {f.__name__: f for f in (list_files, read_file, write_file, run_shell, search_files, edit_file)}
 
 TOOLS = [
     schema("list_files", "List files in a folder.", optional=["path"]),
     schema("read_file", "Read a text file.", required=["path"]),
     schema("write_file", "Create or overwrite a text file.", required=["path", "content"]),
     schema("run_shell", "Run a shell command.", required=["command"]),
+    schema("search_files", "Find exact text in project files.", required=["query"], optional=["path"]),
+    schema("edit_file", "Replace text that appears exactly once in a file.", required=["path", "old", "new"]),
 ]
