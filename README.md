@@ -40,9 +40,18 @@ Type `reset` to clear memory and `quit` to exit. Set `AGENT_MODEL` to use anothe
 
 ```
 agent-ia/
-├── agent.py           # agent loop, retries, history trimming, chat
-├── tools.py           # tools and their descriptions
+├── .github
+    ├── workflows
+        ├── tests.yml
+├── src
+    ├── agent.py           # agent loop, retries, history trimming, chat
+    ├── tools.py           # tools and their descriptions
+├── tests
+    ├── test_agent.py
+    ├── test_tools.py
+    ├── test_retry.py
 ├── requirements.txt
+├── pytest.ini
 ├── README.md
 └── .gitignore
 ```
